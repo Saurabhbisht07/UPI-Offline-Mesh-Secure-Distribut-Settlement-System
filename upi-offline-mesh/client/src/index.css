@@ -4,30 +4,29 @@
 
 @layer base {
   body {
-    background-color: #0a0d14;
+    background-color: #050a07;
     color: #e2e8f0;
   }
 }
 
-/* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #0f172a;
+  background: #07100b;
 }
 ::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: #1a3326;
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: #22543d;
 }
 
 @keyframes pulse-glow {
-  0%, 100% { opacity: 0.3; transform: scale(1); }
-  50% { opacity: 0.8; transform: scale(1.05); }
+  0%, 100% { opacity: 0.35; transform: scale(1); }
+  50% { opacity: 0.85; transform: scale(1.05); }
 }
 
 .animate-pulse-glow {

@@ -2,29 +2,25 @@ const { getRedisClient, checkRedisAvailable } = require('../config/redis');
 
 class IdempotencyService {
   constructor() {
-    this.inMemoryMap = new Map(); // packetHash -> timestamp
-    this.ttlSeconds = parseInt(process.env.IDEMPOTENCY_TTL_SECONDS || '86400', 10);
+    this.inMemoryMap = new Map();
   }
 
-  /**
-   * Atomic claim of a packet hash.
-   * Uses Redis `SET key val NX EX ttl` when Redis is available.
-   * Uses atomic Map operations as fallback for isolated unit tests / offline dev.
-   */
+  getTtlSeconds() {
+    return parseInt(process.env.IDEMPOTENCY_TTL || process.env.IDEMPOTENCY_TTL_SECONDS || '86400', 10);
+  }
+
   async claim(packetHash) {
     if (checkRedisAvailable()) {
       try {
         const redis = getRedisClient();
         const key = `idempotency:${packetHash}`;
-        // SET key value EX ttl NX returns 'OK' if key was set, or null if key already exists
-        const result = await redis.set(key, 'claimed', 'EX', this.ttlSeconds, 'NX');
+        const result = await redis.set(key, 'claimed', 'EX', this.getTtlSeconds(), 'NX');
         return result === 'OK';
       } catch (err) {
         console.warn('[Idempotency] Redis error during claim, falling back to in-memory:', err.message);
       }
     }
 
-    // In-memory fallback
     if (this.inMemoryMap.has(packetHash)) {
       return false;
     }
@@ -38,7 +34,7 @@ class IdempotencyService {
         const redis = getRedisClient();
         const keys = await redis.keys('idempotency:*');
         return keys.length;
-      } catch (e) {
+      } catch {
         // Fallback
       }
     }
@@ -53,7 +49,7 @@ class IdempotencyService {
         if (keys.length > 0) {
           await redis.del(...keys);
         }
-      } catch (e) {
+      } catch {
         // Fallback
       }
     }

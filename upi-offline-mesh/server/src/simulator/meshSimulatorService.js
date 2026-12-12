@@ -7,10 +7,10 @@ class MeshSimulatorService {
   }
 
   seedDefaultDevices() {
-    this.devices.set('phone-alice', new VirtualDevice('phone-alice', false));
-    this.devices.set('phone-stranger1', new VirtualDevice('phone-stranger1', false));
-    this.devices.set('phone-stranger2', new VirtualDevice('phone-stranger2', false));
-    this.devices.set('phone-stranger3', new VirtualDevice('phone-stranger3', false));
+    this.devices.set('phone-sender', new VirtualDevice('phone-sender', false));
+    this.devices.set('phone-peer-1', new VirtualDevice('phone-peer-1', false));
+    this.devices.set('phone-peer-2', new VirtualDevice('phone-peer-2', false));
+    this.devices.set('phone-peer-3', new VirtualDevice('phone-peer-3', false));
     this.devices.set('phone-bridge', new VirtualDevice('phone-bridge', true));
   }
 
@@ -33,7 +33,7 @@ class MeshSimulatorService {
     );
   }
 
-  gossipOnce() {
+  gossipOnce(ownerVpa = null) {
     let transfers = 0;
     const deviceList = Array.from(this.devices.values());
 
@@ -46,6 +46,7 @@ class MeshSimulatorService {
     for (const src of deviceList) {
       const srcPackets = snapshot.get(src.getDeviceId()) || [];
       for (const pkt of srcPackets) {
+        if (ownerVpa && pkt.ownerVpa && pkt.ownerVpa !== ownerVpa) continue;
         if (pkt.ttl <= 0) continue;
 
         for (const dst of deviceList) {
@@ -54,6 +55,7 @@ class MeshSimulatorService {
 
           const copy = {
             packetId: pkt.packetId,
+            ownerVpa: pkt.ownerVpa || null,
             ttl: pkt.ttl - 1,
             createdAt: pkt.createdAt,
             ciphertext: pkt.ciphertext
@@ -67,23 +69,28 @@ class MeshSimulatorService {
     console.log(`[Mesh] Gossip round complete: ${transfers} packet transfers`);
     return {
       transfers,
-      deviceCounts: this.snapshotMap()
+      deviceCounts: this.snapshotMap(ownerVpa)
     };
   }
 
-  snapshotMap() {
+  snapshotMap(ownerVpa = null) {
     const map = {};
     for (const d of this.devices.values()) {
-      map[d.getDeviceId()] = d.packetCount();
+      if (!ownerVpa) {
+        map[d.getDeviceId()] = d.packetCount();
+      } else {
+        map[d.getDeviceId()] = d.getHeldPackets().filter((p) => p.ownerVpa === ownerVpa).length;
+      }
     }
     return map;
   }
 
-  collectBridgeUploads() {
+  collectBridgeUploads(ownerVpa = null) {
     const uploads = [];
     for (const d of this.devices.values()) {
       if (!d.hasInternet()) continue;
       for (const pkt of d.getHeldPackets()) {
+        if (ownerVpa && pkt.ownerVpa && pkt.ownerVpa !== ownerVpa) continue;
         uploads.push({
           bridgeNodeId: d.getDeviceId(),
           packet: pkt

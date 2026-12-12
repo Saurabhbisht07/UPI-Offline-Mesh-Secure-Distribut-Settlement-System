@@ -1,164 +1,170 @@
 # UPI Offline Mesh Network & Cryptographic Settlement System (MERN Stack)
 
-> This application is a offline UPI mesh networking, hybrid cryptography (RSA-2048 + AES-256-GCM), Redis atomic idempotency, and transactional core bank settlement. Further in a production setting, real deployment requires integration with NPCI/Core Banking Systems (CBS), hardware security modules (HSM), physical BLE GATT drivers on Android/iOS, mobile device certificates, and regulatory compliance.
+> **Demo Money & Simulated Mesh Notice:** This application uses **demo money only** (no real bank, UPI, or payment gateway) and a **simulated virtual BLE mesh** (no real Bluetooth hardware transfer). Payments stay **Pending** until uploaded by a simulated bridge node and verified by the settlement server.
 
 ---
 
-## 📌 Executive Summary
+## Executive Summary
 
-The **UPI Offline Mesh** system enables peer-to-peer offline digital payments in environments without cellular or internet connectivity (e.g., basements, subways, natural disasters). 
+**UPI MeshPay** is a multi-user MERN application demonstrating offline payment signing, hybrid authenticated encryption, simulated mesh gossip routing, and exactly-once transactional settlement:
 
-Payments are constructed offline on sender devices, encrypted using **hybrid RSA-2048 + AES-256-GCM**, and propagated hop-by-hop across nearby mobile phones via a **Virtual Bluetooth Low Energy (BLE) Mesh Network** with TTL decay. The moment any single intermediate phone ("Bridge Node") connects to 4G/5G/Wi-Fi, it securely uploads held payment packets to the central bank backend, where **atomic Redis idempotency (`SET NX EX`)** guarantees that duplicate packets delivered simultaneously across multiple bridge nodes settle **exactly once**.
-
----
-
-## 🚀 Key Features
-
-1. **Offline Payment Generation**: Senders sign payment instructions offline with unique nonces, timestamps, and PIN hashes.
-2. **Hybrid Authenticated Cryptography**:
-   - One-time 256-bit AES key generated per packet.
-   - Payload encrypted with **AES-256-GCM** (authenticated encryption with 128-bit auth tag).
-   - AES key encrypted with **RSA-2048-OAEP** (SHA-256 / MGF1 SHA-256).
-   - Intermediary mesh phones only see opaque Base64 ciphertext and routing metadata (`packetId`, `ttl`).
-3. **Virtual Mesh Simulator & TTL Gossip**: Deterministic simulation of multi-hop BLE packet propagation with TTL hop count decrementing.
-4. **Atomic Redis Idempotency Gate**: Uses `SET key "claimed" EX 86400 NX` on the SHA-256 hash of the ciphertext. Protects against duplicate packet storms when 3+ bridges submit the same payment concurrently.
-5. **Replay Attack & Tamper Protection**: Validates signed timestamp freshness window and verifies 16-byte AES-GCM authentication tags. Single-bit ciphertext tampering results in immediate rejection.
-6. **MongoDB Transactional Settlement**: Double-entry ledger updates (debit sender, credit receiver, record transaction) executed inside MongoDB transactions.
-7. **Real-time WebSockets Dashboard**: Built with React, Vite, Tailwind CSS, and Socket.IO for live topology rendering, packet inspection, and security demonstration controls.
+1. **Multi-User Auth & Demo VPA Ledger**: Anyone can register and log in (`bcryptjs` + JWT in `httpOnly` cookies). Each account receives a unique `@demo` VPA, starting demo balance, and a separate bcrypt-hashed 4-digit demo PIN (with lockout after 5 wrong attempts).
+2. **Device-Local Web Crypto Signing + Hybrid Encryption**: Each browser generates a non-extractable **ECDSA P-256** signing keypair stored in IndexedDB (`privateKey` never leaves the device). Payments are signed locally, encrypted with **AES-256-GCM**, and the AES key is wrapped with the server's **RSA-2048-OAEP** public key.
+3. **Simulated BLE Mesh Network**: Encrypted packets are queued on simulated offline nodes (`phone-sender`, `phone-peer-1..3`) and propagated with TTL decay until reaching `phone-bridge`.
+4. **Exactly-Once Settlement**: The server checks atomic **Redis `SET NX EX`** idempotency on ciphertext SHA-256, verifies AES-GCM tag, timestamp freshness, ECDSA signature, and demo PIN, and settles sender debit + receiver credit inside a **MongoDB transaction** with a unique `paymentId` index (preventing double-settlement even if Redis is cleared).
 
 ---
 
-## 🏗️ System Architecture
+## Architecture
 
 ```
-[ Sender: phone-alice ] (Offline)
+[ Sender Browser ] (Web Crypto ECDSA-P256 Sign + RSA-OAEP/AES-256-GCM Encrypt)
          │
-         │ (BLE Mesh Gossip / TTL - 1)
+         │ POST /api/payments/inject  (Status: PENDING)
          ▼
-[ Peer: phone-stranger1 ] (Offline)
+[ Simulated Mesh: phone-sender -> phone-peer-1..3 -> phone-bridge ]
          │
-         │ (BLE Mesh Gossip / TTL - 1)
+         │ POST /api/mesh/flush  /  POST /api/bridge/ingest
          ▼
-[ Bridge: phone-bridge ] (4G / Wi-Fi Active)
-         │
-         │ POST /api/bridge/ingest
-         ▼
-┌──────────────────────────────────────────────────────────┐
-│ Central Settlement Server (Node.js / Express)             │
-│                                                          │
-│ 1. Hash Ciphertext -> SHA-256 Hex                        │
-│ 2. Claim Idempotency -> Redis SET NX EX (Atomic Gate)    │
-│ 3. Decrypt RSA-OAEP Key + AES-256-GCM Tag Verification   │
-│ 4. Freshness Window Check (signedAt vs MaxAge)           │
-│ 5. Execute DB Transaction -> MongoDB Account Debit/Credit│
-└──────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────┐
+│ Central Settlement Server (Node.js / Express)               │
+│                                                             │
+│ 1. Hash Ciphertext -> SHA-256                               │
+│ 2. Redis Atomic Idempotency (SET NX EX)                     │
+│ 3. RSA-2048-OAEP Unwrap + AES-256-GCM Auth Tag Check        │
+│ 4. Freshness Window Check (PACKET_MAX_AGE)                  │
+│ 5. Verify ECDSA-P256 Signature (Sender Public Key)          │
+│ 6. Verify 4-Digit Demo PIN (bcrypt + Attempt Lockout)       │
+│ 7. Unique paymentId + Atomic MongoDB Debit/Credit Tx        │
+└─────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 💻 Tech Stack
+## Multi-Page UI (React Router)
 
-- **Frontend**: React 18, Vite, Tailwind CSS, Lucide React Icons, Socket.IO Client, Axios
-- **Backend**: Node.js, Express.js, Socket.IO, Mongoose, ioredis, Node.js `crypto`
-- **Databases & Caching**: MongoDB 7.0, Redis 7.0
+1. **Landing (`/`)**: Overview and numbered "How it works" cards.
+2. **Register & Login (`/register`, `/login`)**: Account creation with demo PIN warning and automatic Web Crypto keypair setup.
+3. **Dashboard (`/dashboard`)**: Real demo balance, round quick-action buttons, real-data Recharts analytics (activity area chart, status donut, sent vs received bar chart), and recent payments.
+4. **Send Money (`/send`)**: Step-by-step flow (Recipient → Amount & Mesh → Approve & Sign → Pending Receipt).
+5. **Payment Status (`/status/:id`)**: Vertical tick timeline with real server/mesh timestamps.
+6. **Mesh Network (`/mesh`)**: Animated simulated node map, live Socket.IO event log, and hop-by-hop device cards.
+7. **Transactions (`/transactions`)**: Filter chips, search, real inflow/outflow summary, and expandable table.
+8. **Transaction Detail (`/transactions/:id`)**: Sender/Receiver panels and causal server verification chain explaining every check.
+9. **Security Lab (`/security`)**: Scoped tamper, replay, and 3-concurrent-bridge tests using your own signed packets, plus live Packet Inspector.
+10. **Profile (`/profile`)**: Unique VPA, demo PIN update, and Web Crypto device key status/rotation.
+
+---
+
+## Tech Stack
+
+- **Frontend**: React 18, React Router, Vite, Tailwind CSS, Recharts, Lucide React, Socket.IO Client, Axios, Web Crypto API + IndexedDB
+- **Backend**: Node.js, Express.js, Socket.IO, Mongoose, ioredis, Node.js `crypto`, bcryptjs, jsonwebtoken, cookie-parser, express-rate-limit
+- **Databases & Caching**: MongoDB Atlas & Redis Cloud (password + `rediss://` TLS support)
 - **Testing**: Jest, Supertest
-- **DevOps**: Docker, Docker Compose, ESLint
 
 ---
 
-## 📁 Monorepo Folder Structure
+## Folder Structure
 
 ```
 upi-offline-mesh/
-├── client/                     # React + Vite Frontend
+├── client/
 │   ├── src/
-│   │   ├── components/         # Header, Stats, Visualizer, PaymentPanel, DemoControls, etc.
-│   │   ├── App.jsx             # Main dashboard controller with WebSocket state
-│   │   ├── index.css           # Tailwind base styles
-│   │   └── main.jsx            # Entry point
-│   ├── vite.config.js
-│   ├── package.json
-│   └── Dockerfile
-├── server/                     # Express + Socket.IO Backend
+│   │   ├── components/layout/   # AppLayout (responsive sidebar + top bar)
+│   │   ├── context/             # AuthContext, MeshSocketContext
+│   │   ├── pages/               # Landing, Auth, Dashboard, SendMoney, PaymentStatus,
+│   │   │                        # MeshNetwork, Transactions, TransactionDetail, SecurityLab, Profile
+│   │   ├── utils/               # api.js, webCrypto.js
+│   │   └── App.jsx
+│   ├── .env.example
+│   └── package.json
+├── server/
+│   ├── scripts/                 # seedDemoUsers.js (optional demo accounts)
 │   ├── src/
-│   │   ├── config/             # db.js (Mongoose), redis.js (ioredis)
-│   │   ├── crypto/             # serverKeyHolder.js, hybridCryptoService.js
-│   │   ├── models/             # Account.js, Transaction.js
-│   │   ├── simulator/          # VirtualDevice.js, meshSimulatorService.js
-│   │   ├── services/           # idempotencyService.js, settlementService.js, bridgeIngestionService.js
-│   │   ├── controllers/        # apiController.js
-│   │   ├── routes/             # apiRoutes.js
-│   │   ├── sockets/            # socketHandler.js
+│   │   ├── config/              # db.js (MongoDB Atlas), redis.js (Redis Cloud TLS/Auth)
+│   │   ├── controllers/         # authController.js, apiController.js
+│   │   ├── crypto/              # serverKeyHolder.js, hybridCryptoService.js, signatureService.js
+│   │   ├── middleware/          # authMiddleware.js, rateLimiter.js
+│   │   ├── models/              # User.js, Transaction.js
+│   │   ├── routes/              # authRoutes.js, apiRoutes.js
+│   │   ├── services/            # userService.js, idempotencyService.js, settlementService.js, bridgeIngestionService.js
+│   │   ├── simulator/           # VirtualDevice.js, meshSimulatorService.js
+│   │   ├── sockets/             # socketHandler.js
 │   │   ├── app.js
 │   │   └── server.js
-│   ├── tests/                  # Jest integration & unit tests
-│   ├── package.json
-│   └── Dockerfile
-├── docker-compose.yml
-├── .env.example
-├── package.json                # Monorepo root scripts
-└── README.md
+│   ├── tests/                   # auth.test.js, crypto.test.js, idempotencyConcurrency.test.js, mesh.test.js, replay.test.js
+│   ├── .env.example
+│   └── package.json
+└── package.json
 ```
 
 ---
 
-## ⚡ Quick Start & Installation
+## Quick Start (Windows / Local Development)
 
-### Option 1: Using Docker Compose (Recommended)
+1. Navigate to `upi-offline-mesh`:
+   ```bash
+   cd upi-offline-mesh
+   ```
 
-Run the complete monorepo stack (MongoDB, Redis, Backend, Frontend) with a single command:
+2. Configure environment files:
+   - Copy `server/.env.example` to `server/.env` and set your **MongoDB Atlas** (`MONGO_URI`), **Redis Cloud** (`REDIS_URL`), and `JWT_SECRET`.
+   - Copy `client/.env.example` to `client/.env` (`VITE_API_URL`, `VITE_SOCKET_URL`).
 
-```bash
-docker compose up --build
-```
-
-Access the interfaces:
-- **Frontend Dashboard**: `http://localhost:5173`
-- **Backend REST API**: `http://localhost:5000/api`
-
----
-
-### Option 2: Local Development (npm)
-
-1. **Install All Monorepo Dependencies**:
+3. Install all dependencies:
    ```bash
    npm run install:all
    ```
 
-2. **Start MongoDB & Redis locally** (or ensure local fallback is active).
+4. *(Optional)* Seed sample demo users (`alice@demo`, `bob@demo`, `carol@demo`, `dave@demo`) if desired:
+   ```bash
+   npm --prefix server run seed
+   ```
 
-3. **Launch Concurrent Dev Servers**:
+5. Start backend and frontend concurrently:
    ```bash
    npm run dev
    ```
+   - Frontend: `http://localhost:5173`
+   - Backend API: `http://localhost:5000/api`
 
 ---
 
-## 🧪 Automated Testing
+## API Reference
 
-Ported directly from the original JUnit test suite:
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/api/health` | Public | Server, MongoDB, and Redis health status |
+| GET | `/api/server-key` | Public | Server RSA-2048 public key (SPKI Base64) & fingerprint |
+| POST | `/api/auth/register` | Public | Register account (`@demo` VPA, bcrypt password + PIN, `httpOnly` cookie) |
+| POST | `/api/auth/login` | Public | Log in with email + password |
+| POST | `/api/auth/logout` | Public | Clear session cookie |
+| GET | `/api/auth/me` | User | Get authenticated user profile & balance |
+| PUT | `/api/auth/pin` | User | Update 4-digit demo PIN |
+| PUT | `/api/auth/public-key` | User | Register/rotate browser ECDSA-P256 public key |
+| GET | `/api/users/recipients` | User | Look up registered recipients (`vpa`, `name` only) |
+| POST | `/api/payments/inject` | User | Queue browser-signed/encrypted packet (`PENDING`) |
+| GET | `/api/mesh/state` | User | User-scoped simulated mesh device state |
+| POST | `/api/mesh/gossip` | User | Advance simulated mesh gossip round (`TTL - 1`) |
+| POST | `/api/mesh/flush` | User | Upload packets held on `phone-bridge` for settlement |
+| POST | `/api/mesh/reset` | Admin | Reset global simulated mesh and idempotency cache |
+| POST | `/api/bridge/ingest` | Bridge | Verify & settle encrypted payment packet |
+| GET | `/api/transactions` | User | List authenticated user's transactions |
+| GET | `/api/transactions/:id` | User | Get transaction detail, timeline & verification checks |
+| GET | `/api/stats` | User | User-scoped transaction & mesh metrics |
+| POST | `/api/demo/tamper` | User | Tamper 1 byte of user's signed packet (AES-GCM test) |
+| POST | `/api/demo/replay` | User | Submit user's signed packet twice (replay drop test) |
+| POST | `/api/demo/concurrent-duplicate` | User | 3 simultaneous bridge uploads of user's signed packet |
+
+---
+
+## Automated Testing
+
+Run the full Jest + Supertest suite from `upi-offline-mesh`:
 
 ```bash
 npm test
 ```
 
-Tests included:
-- `encryptDecryptRoundTrip`: Verifies RSA-2048 + AES-256-GCM payload encryption and decryption.
-- `tamperedCiphertextIsRejected`: Ensures flipped bits in ciphertext trigger AES-GCM tag verification failure.
-- `concurrentDuplicateDeliverySettlesExactlyOnce`: Simulates 3 bridge nodes uploading identical packet simultaneously. Verifies Redis `SET NX EX` allows exactly 1 SETTLED and 2 DUPLICATE_DROPPED.
-- `replayedPacketIsRejected`: Verifies stale signedAt timestamp rejection.
-- `gossipTTLDecreases` & `packetStopsWhenTTLIsZero`: Tests virtual mesh propagation limits.
-
----
-
-## 🎮 Interactive Security Demos (Dashboard)
-
-The React dashboard includes dedicated interactive buttons to demonstrate core engineering concepts live:
-
-1. **🚀 Inject Payment Into Mesh**: Generates an encrypted payment packet on `phone-alice`.
-2. **🔄 Run Gossip Round**: Triggers BLE mesh gossip; decrements TTL and copies packet to peer devices.
-3. **⚡ Flush Bridge Node**: Simulates bridge node reaching 4G; POSTs held packets to `/api/bridge/ingest`.
-4. **⚠️ Tamper Ciphertext**: Mutates 1 byte of Base64 ciphertext; verifies backend AES-GCM tag failure (`decryption_failed`).
-5. **🔁 Replay Attack Demo**: Ingests identical packet twice; verifies idempotency layer drops second attempt as `DUPLICATE_DROPPED`.
-6. **💥 Simulate 3 Concurrent Bridges (Killer Demo)**: Fires 3 simultaneous HTTP requests containing the same packet. Proves balance is debited **exactly once**.
-7. **🧹 Reset Mesh**: Clears virtual device buffers and flushes Redis idempotency cache.
+Covers authentication & multi-tenant isolation, `PENDING` → `SETTLED` lifecycle, PIN attempt lockout, bad ECDSA signature rejection, AES-GCM tamper failure, duplicate `paymentId` protection even when Redis is cleared, 3-bridge concurrency, replay freshness window, stable RSA key persistence, and mesh TTL decay.

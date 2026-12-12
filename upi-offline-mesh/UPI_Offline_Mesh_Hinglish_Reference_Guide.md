@@ -55,12 +55,12 @@ Yeh project ordinary resume level ka nahi, balki **TOP 1% S-TIER (High-Impact) R
 
 ### 📝 Ready-to-Paste Resume Bullet Points
 ```markdown
-**UPI Offline Mesh — Cryptographic Settlement & BLE Mesh Simulator** | MERN, Redis, Docker, Cryptography
+**UPI Offline Mesh — Cryptographic Settlement & BLE Mesh Simulator** | MERN, Redis Cloud, Cryptography
 - Designed an offline UPI payment settlement engine using RSA-2048-OAEP and AES-256-GCM hybrid encryption for secure peer-to-peer payment instruction creation without cellular connectivity.
 - Built a multi-hop Bluetooth Low Energy (BLE) virtual mesh simulator with TTL hop decay and bridge node harvesting logic for packet propagation.
 - Engineered a zero-race-condition idempotency layer using atomic Redis SET NX EX keys on SHA-256 ciphertext digests, handling concurrent multi-bridge uploads with exactly-once settlement guarantees.
 - Developed an ACID-compliant MongoDB transactional settlement engine for real-time ledger debit/credit updates and a real-time Socket.IO cybersecurity telemetry dashboard.
-- Containerized the entire monorepo with Docker Compose and achieved 100% pass rate across Jest integration test suites.
+- Configured cloud-ready MongoDB Atlas + Redis Cloud environment setup and achieved 100% pass rate across Jest integration test suites.
 ```
 
 ---

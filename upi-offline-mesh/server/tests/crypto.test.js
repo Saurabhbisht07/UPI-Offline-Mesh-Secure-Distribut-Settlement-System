@@ -1,18 +1,24 @@
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const hybridCryptoService = require('../src/crypto/hybridCryptoService');
+const signatureService = require('../src/crypto/signatureService');
 const serverKeyHolder = require('../src/crypto/serverKeyHolder');
 const { disconnectRedis } = require('../src/config/redis');
 
-describe('Hybrid Cryptography Service Tests', () => {
+describe('Hybrid Cryptography & Signature Service Tests', () => {
   afterAll(async () => {
     await disconnectRedis();
   });
 
   test('encryptDecryptRoundTrip - should encrypt and decrypt payment instruction correctly', () => {
     const originalInstruction = {
-      senderVpa: 'alice@demo',
-      receiverVpa: 'bob@demo',
+      paymentId: 'pay-123',
+      senderVpa: 'sender@demo',
+      receiverVpa: 'receiver@demo',
       amount: 123.45,
-      pinHash: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+      pin: '1234',
       nonce: 'test-nonce-12345',
       signedAt: Date.now()
     };
@@ -36,17 +42,16 @@ describe('Hybrid Cryptography Service Tests', () => {
 
   test('tamperedCiphertextIsRejected - modified ciphertext should fail AES-GCM tag authentication', () => {
     const originalInstruction = {
-      senderVpa: 'alice@demo',
-      receiverVpa: 'bob@demo',
+      paymentId: 'pay-tamper',
+      senderVpa: 'sender@demo',
+      receiverVpa: 'receiver@demo',
       amount: 50.0,
-      pinHash: '1234',
+      pin: '1234',
       nonce: 'nonce-tamper-1',
       signedAt: Date.now()
     };
 
     const ciphertext = hybridCryptoService.encrypt(originalInstruction);
-
-    // Tamper one byte
     const chars = ciphertext.split('');
     const mid = Math.floor(chars.length / 2);
     chars[mid] = chars[mid] === 'A' ? 'B' : 'A';
@@ -55,6 +60,65 @@ describe('Hybrid Cryptography Service Tests', () => {
     expect(() => {
       hybridCryptoService.decrypt(tamperedCiphertext);
     }).toThrow();
+  });
+
+  test('ECDSA signature verification supports Web Crypto IEEE-P1363 format and rejects tampering', () => {
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', {
+      namedCurve: 'prime256v1',
+      publicKeyEncoding: { type: 'spki', format: 'der' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
+    });
+
+    const pubBase64 = publicKey.toString('base64');
+    const payload = {
+      paymentId: 'pay-sig-1',
+      senderVpa: 'sender@demo',
+      receiverVpa: 'receiver@demo',
+      amount: 420,
+      nonce: 'nonce-sig-1',
+      signedAt: Date.now()
+    };
+
+    const canonical = signatureService.canonicalPayloadString(payload);
+    const sigIeee = crypto.sign(
+      'sha256',
+      Buffer.from(canonical, 'utf8'),
+      { key: privateKey, dsaEncoding: 'ieee-p1363' }
+    );
+    expect(sigIeee.length).toBe(64);
+
+    const sigBase64 = sigIeee.toString('base64');
+    expect(signatureService.verifySignature(payload, sigBase64, pubBase64)).toBe(true);
+
+    // Modifying amount invalidates signature
+    expect(signatureService.verifySignature({ ...payload, amount: 999 }, sigBase64, pubBase64)).toBe(false);
+
+    // Different key fails verification
+    const other = crypto.generateKeyPairSync('ec', {
+      namedCurve: 'prime256v1',
+      publicKeyEncoding: { type: 'spki', format: 'der' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
+    });
+    expect(signatureService.verifySignature(payload, sigBase64, other.publicKey.toString('base64'))).toBe(false);
+  });
+
+  test('serverKeyHolder persists and reloads stable RSA keypair from RSA_KEY_PATH', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rsa-key-test-'));
+    const prev = process.env.RSA_KEY_PATH;
+    process.env.RSA_KEY_PATH = tmpDir;
+
+    try {
+      const KeyHolderClass = serverKeyHolder.constructor;
+      const first = new KeyHolderClass();
+      const second = new KeyHolderClass();
+
+      expect(first.getFingerprint()).toBe(second.getFingerprint());
+      expect(first.getPublicKeyBase64()).toBe(second.getPublicKeyBase64());
+    } finally {
+      if (prev === undefined) delete process.env.RSA_KEY_PATH;
+      else process.env.RSA_KEY_PATH = prev;
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   test('hashCiphertext - should return consistent 64-char SHA-256 hex digest', () => {

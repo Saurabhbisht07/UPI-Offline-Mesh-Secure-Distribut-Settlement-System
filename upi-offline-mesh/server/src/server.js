@@ -1,23 +1,28 @@
 const http = require('http');
+const path = require('path');
 const { Server } = require('socket.io');
 const dotenv = require('dotenv');
 
-dotenv.config({ path: '../.env' });
-dotenv.config();
+dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
 const app = require('./app');
 const { connectDB } = require('./config/db');
 const { initSockets } = require('./sockets/socketHandler');
-const demoService = require('./services/demoService');
 
-const PORT = process.env.PORT || 5000;
+const PORT = parseInt(process.env.PORT || '5000', 10);
+const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN;
+
+if (!CLIENT_ORIGIN) {
+  console.warn('[Config] CLIENT_ORIGIN not set in server/.env; CORS origin check will reject browser origins.');
+}
 
 const server = http.createServer(app);
 
 const io = new Server(server, {
   cors: {
-    origin: '*',
-    methods: ['GET', 'POST']
+    origin: CLIENT_ORIGIN || false,
+    methods: ['GET', 'POST'],
+    credentials: true
   }
 });
 
@@ -25,14 +30,12 @@ initSockets(io);
 
 async function startServer() {
   await connectDB();
-  await demoService.seedAccounts();
 
   server.listen(PORT, () => {
-    console.log(`=======================================================`);
-    console.log(`🚀 UPI Offline Mesh Server running on port ${PORT}`);
-    console.log(`🌐 REST API: http://localhost:${PORT}/api`);
-    console.log(`🔌 WebSockets: ws://localhost:${PORT}`);
-    console.log(`=======================================================`);
+    console.log('=======================================================');
+    console.log(`UPI Offline Mesh Server listening on port ${PORT}`);
+    console.log(`Allowed Client Origin: ${CLIENT_ORIGIN || '(not configured)'}`);
+    console.log('=======================================================');
   });
 }
 

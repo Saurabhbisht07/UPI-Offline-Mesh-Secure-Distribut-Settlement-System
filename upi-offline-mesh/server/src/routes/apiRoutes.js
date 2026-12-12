@@ -1,31 +1,45 @@
 const express = require('express');
 const apiController = require('../controllers/apiController');
+const { requireAuth, requireAdmin } = require('../middleware/authMiddleware');
+const { apiLimiter, bridgeLimiter } = require('../middleware/rateLimiter');
 
 const router = express.Router();
 
-// Key endpoint
+// Public health & server public key
+router.get('/health', (req, res) => apiController.health(req, res));
 router.get('/server-key', (req, res) => apiController.getServerKey(req, res));
 
-// Demo packet injection
-router.post('/demo/send', (req, res) => apiController.demoSend(req, res));
+// Recipient lookup (registered VPAs only; never exposes balances)
+router.get('/users/recipients', requireAuth, apiLimiter, (req, res) =>
+  apiController.lookupRecipients(req, res)
+);
 
-// Mesh simulator endpoints
-router.get('/mesh/state', (req, res) => apiController.meshState(req, res));
-router.post('/mesh/gossip', (req, res) => apiController.meshGossip(req, res));
-router.post('/mesh/flush', (req, res) => apiController.meshFlush(req, res));
-router.post('/mesh/reset', (req, res) => apiController.meshReset(req, res));
+// Authenticated browser-signed payment injection & mesh simulation
+router.post('/payments/inject', requireAuth, apiLimiter, (req, res) =>
+  apiController.injectPayment(req, res)
+);
+router.get('/mesh/state', requireAuth, apiLimiter, (req, res) => apiController.meshState(req, res));
+router.post('/mesh/gossip', requireAuth, apiLimiter, (req, res) => apiController.meshGossip(req, res));
+router.post('/mesh/flush', requireAuth, apiLimiter, (req, res) => apiController.meshFlush(req, res));
+router.post('/mesh/reset', requireAuth, requireAdmin, (req, res) => apiController.meshReset(req, res));
 
 // Bridge ingestion endpoint
-router.post('/bridge/ingest', (req, res) => apiController.ingest(req, res));
+router.post('/bridge/ingest', bridgeLimiter, (req, res) => apiController.ingest(req, res));
 
-// Query endpoints
-router.get('/accounts', (req, res) => apiController.listAccounts(req, res));
-router.get('/transactions', (req, res) => apiController.listTransactions(req, res));
-router.get('/stats', (req, res) => apiController.getStats(req, res));
+// User-scoped transaction & stats endpoints
+router.get('/transactions', requireAuth, apiLimiter, (req, res) =>
+  apiController.listTransactions(req, res)
+);
+router.get('/transactions/:id', requireAuth, apiLimiter, (req, res) =>
+  apiController.getTransaction(req, res)
+);
+router.get('/stats', requireAuth, apiLimiter, (req, res) => apiController.getStats(req, res));
 
-// Interactive Security Demos
-router.post('/demo/tamper', (req, res) => apiController.demoTamper(req, res));
-router.post('/demo/replay', (req, res) => apiController.demoReplay(req, res));
-router.post('/demo/concurrent-duplicate', (req, res) => apiController.demoConcurrentDuplicate(req, res));
+// User-scoped interactive security demos (act on user's own signed packets)
+router.post('/demo/tamper', requireAuth, apiLimiter, (req, res) => apiController.demoTamper(req, res));
+router.post('/demo/replay', requireAuth, apiLimiter, (req, res) => apiController.demoReplay(req, res));
+router.post('/demo/concurrent-duplicate', requireAuth, apiLimiter, (req, res) =>
+  apiController.demoConcurrentDuplicate(req, res)
+);
 
 module.exports = router;

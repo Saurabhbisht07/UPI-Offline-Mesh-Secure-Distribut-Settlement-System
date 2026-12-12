@@ -9,8 +9,16 @@ build/
 
 # Environment files
 .env
+**/.env
 .env.local
 *.env
+!.env.example
+!**/.env.example
+
+# Server RSA keypairs
+**/keys/
+server/keys/
+*.pem
 
 # Logs
 *.log

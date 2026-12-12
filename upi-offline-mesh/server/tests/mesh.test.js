@@ -18,18 +18,18 @@ describe('Mesh Simulator & TTL Tests', () => {
       ciphertext: 'test-ciphertext-data-string'
     };
 
-    meshSimulatorService.inject('phone-alice', packet);
+    meshSimulatorService.inject('phone-sender', packet);
 
-    const aliceDevice = meshSimulatorService.getDevice('phone-alice');
-    expect(aliceDevice.packetCount()).toBe(1);
+    const senderDevice = meshSimulatorService.getDevice('phone-sender');
+    expect(senderDevice.packetCount()).toBe(1);
 
     const result = meshSimulatorService.gossipOnce();
     expect(result.transfers).toBeGreaterThan(0);
 
-    const strangerDevice = meshSimulatorService.getDevice('phone-stranger1');
-    expect(strangerDevice.packetCount()).toBe(1);
+    const peerDevice = meshSimulatorService.getDevice('phone-peer-1');
+    expect(peerDevice.packetCount()).toBe(1);
 
-    const heldPackets = strangerDevice.getHeldPackets();
+    const heldPackets = peerDevice.getHeldPackets();
     expect(heldPackets[0].ttl).toBe(2);
   });
 
@@ -41,12 +41,12 @@ describe('Mesh Simulator & TTL Tests', () => {
       ciphertext: 'test-zero-ttl-ciphertext'
     };
 
-    meshSimulatorService.inject('phone-alice', packetZero);
+    meshSimulatorService.inject('phone-sender', packetZero);
 
     const result = meshSimulatorService.gossipOnce();
     expect(result.transfers).toBe(0);
 
-    const strangerDevice = meshSimulatorService.getDevice('phone-stranger1');
-    expect(strangerDevice.packetCount()).toBe(0);
+    const peerDevice = meshSimulatorService.getDevice('phone-peer-1');
+    expect(peerDevice.packetCount()).toBe(0);
   });
 });
